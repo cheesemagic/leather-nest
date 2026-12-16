@@ -150,7 +150,9 @@ cost.
     and it is shown to the operator rather than enforced: the hide page now
     draws the traced outline on the photo and will not save until the operator
     confirms it. That confirmation is the only reliable detector of a wrong
-    outline, and it is a person, not a check.
+    outline, and it is a person, not a check. The same step now guards
+    re-photographing a cut hide and adding a component from a photo on the
+    Parts page -- every path where the tracer's answer is saved.
 
     Calibrating anything stronger needs examples of this tracer being *right*
     on a real photograph, and there are none — every real photograph on hand

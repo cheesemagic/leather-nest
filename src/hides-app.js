@@ -1,6 +1,6 @@
 import { attachCalibration } from './calibration-ui.js';
 import { attachRegionSelect } from './region-select-ui.js';
-import { attachImageOverlay } from './image-overlay.js';
+import { createOutlineConfirm } from './outline-preview.js';
 import { boundingBox, polygonArea } from './nesting/geometry.js';
 import { compareByColour } from './skins/colour-order.js';
 import { populateSpeciesSelect } from './skins/species.js';
@@ -46,6 +46,29 @@ const redigitizeRegionContainer = document.getElementById('redigitize-region-con
 const redigitizeStatus = document.getElementById('redigitize-status');
 const cancelRedigitizeButton = document.getElementById('cancel-redigitize');
 const submitRedigitizeButton = document.getElementById('submit-redigitize');
+const retraceRedigitizeButton = document.getElementById('retrace-redigitize');
+const redigitizePreviewWrapper = document.getElementById('redigitize-preview-wrapper');
+const redigitizePreviewContainer = document.getElementById('redigitize-preview-container');
+const redigitizePreviewSize = document.getElementById('redigitize-preview-size');
+const redigitizePreviewDoubts = document.getElementById('redigitize-preview-doubts');
+
+// Re-photographing replaces an outline that was already correct, so an
+// unchecked bad trace here destroys good data rather than merely adding bad.
+const redigitizeConfirm = createOutlineConfirm({
+  wrapper: redigitizePreviewWrapper,
+  container: redigitizePreviewContainer,
+  sizeEl: redigitizePreviewSize,
+  doubtsEl: redigitizePreviewDoubts,
+  retraceButton: retraceRedigitizeButton,
+  submitButton: submitRedigitizeButton,
+  traceLabel: 'Trace outline',
+  confirmLabel: 'Looks right — update shape',
+});
+
+retraceRedigitizeButton.addEventListener('click', () => {
+  redigitizeConfirm.clear();
+  redigitizeStatus.textContent = '';
+});
 
 const measureDialog = document.getElementById('measure-dialog');
 const measureCalibrationContainer = document.getElementById('measure-calibration-container');
@@ -91,9 +114,6 @@ let region = null;
 // clean stretch of scales" -- so reusing one box for both would hand
 // skin_signature.py a region nobody chose for it.
 let matchingRegion = null;
-// The outline the operator has been shown and has not yet confirmed. Null
-// means nothing has been traced, or what was traced is no longer valid.
-let tracedOutline = null;
 let redigitizeHideId = null;
 let redigitizePhoto = null;
 let redigitizeCalibration = null;
@@ -167,21 +187,27 @@ function resetAddForm() {
   clearTrace();
 }
 
+// The add-hide confirm step. The same panel and two-press rule serve
+// re-photographing and the Parts page; see src/outline-preview.js.
+const addConfirm = createOutlineConfirm({
+  wrapper: previewWrapper,
+  container: previewContainer,
+  sizeEl: previewSize,
+  doubtsEl: previewDoubts,
+  retraceButton,
+  submitButton,
+  traceLabel: 'Trace outline',
+  confirmLabel: 'Looks right — add to library',
+});
+
 // Throw away a traced outline and go back to asking for one.
 //
-// Called whenever anything the trace was made from changes -- a new photo,
-// a recalibration, a redrawn region. Confirming an outline that was traced
-// from inputs the operator has since changed would save a shape they never
-// actually looked at, which is the whole failure this step exists to stop.
+// Called whenever anything the trace was made from changes -- a new photo, a
+// recalibration, a redrawn region. Confirming an outline traced from inputs
+// the operator has since changed would save a shape they never actually
+// looked at, which is the whole failure this step exists to stop.
 function clearTrace() {
-  tracedOutline = null;
-  previewWrapper.hidden = true;
-  previewContainer.innerHTML = '';
-  previewSize.textContent = '';
-  previewDoubts.hidden = true;
-  previewDoubts.innerHTML = '';
-  retraceButton.hidden = true;
-  submitButton.textContent = 'Trace outline';
+  addConfirm.clear();
 }
 
 // The patch selector only appears once there's a photo to drag on, and it is
@@ -298,93 +324,13 @@ retraceButton.addEventListener('click', () => {
   addStatus.textContent = '';
 });
 
-// Trace the outline and draw it back onto the photo, without saving anything.
-//
-// The outline is deliberately NOT sent on to /skins afterwards. The server
-// traces again from the photo when the hide is actually created, which costs
-// a second run of the same deterministic work and keeps a measurement the
-// operator could have tampered with out of the record. What they confirmed
-// and what gets stored are the same thing because the input is the same, not
-// because the browser passed the answer along.
 async function traceOutline() {
-  const formData = new FormData();
-  formData.append('photo', selectedPhoto);
-  formData.append('p1x', calibration.p1x);
-  formData.append('p1y', calibration.p1y);
-  formData.append('p2x', calibration.p2x);
-  formData.append('p2y', calibration.p2y);
-  formData.append('realDistanceMm', calibration.realDistanceMm);
-  if (region) {
-    formData.append('roiX', region.roiX);
-    formData.append('roiY', region.roiY);
-    formData.append('roiWidth', region.roiWidth);
-    formData.append('roiHeight', region.roiHeight);
-  }
-
-  addStatus.textContent = 'Tracing…';
-  submitButton.disabled = true;
-  try {
-    const response = await fetch('/digitize', { method: 'POST', body: formData });
-    const body = await response.json();
-    if (!response.ok) {
-      addStatus.textContent = `Error: ${body.error}`;
-      return;
-    }
-    showTrace(body);
-    addStatus.textContent = '';
-  } catch {
-    addStatus.textContent = 'Error: could not reach the server. Please try again.';
-  } finally {
-    submitButton.disabled = false;
-  }
-}
-
-function showTrace(result) {
-  tracedOutline = result;
-
-  previewWrapper.hidden = false;
-  const { img, overlay } = attachImageOverlay(previewContainer, URL.createObjectURL(selectedPhoto), draw);
-  overlay.style.cursor = 'default';
-
-  function draw() {
-    const ctx = overlay.getContext('2d');
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    if (!result.polygonPx.length) return;
-    // polygonPx is in whole-photo pixels; the element is scaled to fit the
-    // dialog, so the outline has to be scaled the same way or it would sit
-    // beside the hide rather than on it.
-    const scaleX = overlay.width / (result.photoWidth || img.naturalWidth);
-    const scaleY = overlay.height / (result.photoHeight || img.naturalHeight);
-    ctx.beginPath();
-    result.polygonPx.forEach((p, i) => {
-      const x = p.x * scaleX;
-      const y = p.y * scaleY;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.closePath();
-    ctx.strokeStyle = '#FF0000';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-  draw();
-
-  const b = boundingBox(result.polygon);
-  previewSize.textContent =
-    `Traced ${Math.round(b.maxX - b.minX)} × ${Math.round(b.maxY - b.minY)} mm.`;
-
-  // Built as text nodes rather than markup: these sentences come back from
-  // digitize.py and there is no reason for them to be able to carry HTML.
-  previewDoubts.innerHTML = '';
-  const reasons = (result.confidence && result.confidence.reasons) || [];
-  for (const reason of reasons) {
-    const li = document.createElement('li');
-    li.textContent = reason;
-    previewDoubts.appendChild(li);
-  }
-  previewDoubts.hidden = reasons.length === 0;
-
-  retraceButton.hidden = false;
-  submitButton.textContent = 'Looks right — add to library';
+  await addConfirm.trace({
+    photo: selectedPhoto,
+    calibration,
+    region,
+    setStatus: (text) => { addStatus.textContent = text; },
+  });
 }
 
 submitButton.addEventListener('click', async () => {
@@ -410,7 +356,7 @@ submitButton.addEventListener('click', async () => {
   // Before this, a hide was saved the moment the form was filled in and the
   // operator never saw what had been traced -- an outline around the bench
   // went into the library looking exactly like a good one.
-  if (!tracedOutline) {
+  if (!addConfirm.isTraced()) {
     await traceOutline();
     return;
   }
@@ -482,6 +428,7 @@ function resetRedigitizeForm() {
   redigitizeCalibrationContainer.innerHTML = '';
   redigitizeRegionContainer.innerHTML = '';
   redigitizeStatus.textContent = '';
+  redigitizeConfirm.clear();
 }
 
 redigitizePhotoInput.addEventListener('change', () => {
@@ -491,12 +438,15 @@ redigitizePhotoInput.addEventListener('change', () => {
   redigitizeCalibration = null;
   redigitizeRegion = null;
   redigitizeRegionContainer.innerHTML = '';
+  redigitizeConfirm.clear();
 
   const objectUrl = URL.createObjectURL(file);
   attachCalibration(redigitizeCalibrationContainer, objectUrl, (calibrationResult) => {
     redigitizeCalibration = calibrationResult;
+    redigitizeConfirm.clear();
     attachRegionSelect(redigitizeRegionContainer, objectUrl, (regionResult) => {
       redigitizeRegion = regionResult;
+      redigitizeConfirm.clear();
     });
   });
 });
@@ -509,6 +459,18 @@ cancelRedigitizeButton.addEventListener('click', () => {
 submitRedigitizeButton.addEventListener('click', async () => {
   if (!redigitizeHideId || !redigitizePhoto || !redigitizeCalibration) {
     redigitizeStatus.textContent = 'Upload a photo and complete calibration first.';
+    return;
+  }
+
+  // First press traces and shows it; only the second press replaces the
+  // stored outline.
+  if (!redigitizeConfirm.isTraced()) {
+    await redigitizeConfirm.trace({
+      photo: redigitizePhoto,
+      calibration: redigitizeCalibration,
+      region: redigitizeRegion,
+      setStatus: (text) => { redigitizeStatus.textContent = text; },
+    });
     return;
   }
 

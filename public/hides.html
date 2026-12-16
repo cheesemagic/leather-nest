@@ -190,12 +190,21 @@
             </div>
             <div id="redigitize-calibration-container"></div>
             <div id="redigitize-region-container"></div>
+            <!-- Confirming matters more here than when adding: this REPLACES
+                 an outline that was already right. -->
+            <div id="redigitize-preview-wrapper" hidden>
+              <label>Does this outline follow what's left of the hide?</label>
+              <div id="redigitize-preview-container"></div>
+              <p id="redigitize-preview-size" class="text-muted field-hint"></p>
+              <ul id="redigitize-preview-doubts" class="field-hint" hidden></ul>
+            </div>
             <div id="redigitize-status" class="text-muted"></div>
           </div>
         </div>
         <div class="dialog-actions">
           <button type="button" class="btn btn-secondary" id="cancel-redigitize">Cancel</button>
-          <button type="button" class="btn btn-primary" id="submit-redigitize">Update</button>
+          <button type="button" class="btn btn-secondary" id="retrace-redigitize" hidden>Trace again</button>
+          <button type="button" class="btn btn-primary" id="submit-redigitize">Trace outline</button>
         </div>
       </div>
     </div>

@@ -149,6 +149,14 @@
             <input class="input" type="file" id="photo-input" accept="image/*" />
             <div id="calibration-container"></div>
             <div id="region-container"></div>
+            <!-- Photo mode only: SVG and dimensions carry their own exact
+                 shape, so there is nothing for an operator to adjudicate. -->
+            <div id="part-preview-wrapper" hidden>
+              <label>Does this outline follow the component?</label>
+              <div id="part-preview-container"></div>
+              <p id="part-preview-size" class="text-muted field-hint"></p>
+              <ul id="part-preview-doubts" class="field-hint" hidden></ul>
+            </div>
           </div>
 
           <div id="dimensions-mode" style="display: none">
@@ -204,6 +212,7 @@
 
           <div id="add-status" class="text-muted"></div>
           <div class="component-actions">
+            <button type="button" class="btn btn-secondary" id="retrace-part" hidden>Trace again</button>
             <button type="button" class="btn btn-primary" id="submit-part">Add to library</button>
             <button type="button" class="btn btn-secondary" id="cancel-add">Cancel</button>
           </div>

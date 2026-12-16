@@ -1,5 +1,6 @@
 import { attachCalibration } from './calibration-ui.js';
 import { attachRegionSelect } from './region-select-ui.js';
+import { createOutlineConfirm } from './outline-preview.js';
 import { boundingBox, polygonToSVGPoints } from './nesting/geometry.js';
 import { SPECIES, speciesLabel } from './skins/species.js';
 
@@ -28,6 +29,39 @@ const calibrationContainer = document.getElementById('calibration-container');
 const regionContainer = document.getElementById('region-container');
 const submitButton = document.getElementById('submit-part');
 const addStatus = document.getElementById('add-status');
+
+// Photo mode only. An SVG or a typed width and height carry their own exact
+// shape; the tracer is the only path here that can be confidently wrong, so
+// it is the only one that needs a human to look.
+const partConfirm = createOutlineConfirm({
+  wrapper: document.getElementById('part-preview-wrapper'),
+  container: document.getElementById('part-preview-container'),
+  sizeEl: document.getElementById('part-preview-size'),
+  doubtsEl: document.getElementById('part-preview-doubts'),
+  retraceButton: document.getElementById('retrace-part'),
+  submitButton,
+  traceLabel: 'Trace outline',
+  confirmLabel: 'Looks right — add to library',
+});
+
+document.getElementById('retrace-part').addEventListener('click', () => {
+  partConfirm.clear();
+  addStatus.textContent = '';
+});
+
+// The button's label belongs to photo mode. Switching away from it has to put
+// the label back, or an SVG upload would sit behind a button saying "Trace
+// outline" and the operator would be asked to confirm something that was
+// never traced.
+for (const radio of document.querySelectorAll('input[name="add-mode"]')) {
+  radio.addEventListener('change', () => {
+    partConfirm.clear();
+    submitButton.textContent =
+      document.querySelector('input[name="add-mode"]:checked').value === 'photo'
+        ? 'Trace outline'
+        : 'Add to library';
+  });
+}
 const summaryEl = document.getElementById('components-summary');
 const gridEl = document.getElementById('component-grid');
 const searchInput = document.getElementById('component-search');
@@ -61,12 +95,15 @@ photoInput.addEventListener('change', () => {
   calibration = null;
   region = null;
   regionContainer.innerHTML = '';
+  partConfirm.clear();
 
   const objectUrl = URL.createObjectURL(file);
   attachCalibration(calibrationContainer, objectUrl, (calibrationResult) => {
     calibration = calibrationResult;
+    partConfirm.clear();
     attachRegionSelect(regionContainer, objectUrl, (regionResult) => {
       region = regionResult;
+      partConfirm.clear();
     });
   });
 });
@@ -110,6 +147,16 @@ submitButton.addEventListener('click', async () => {
       addStatus.textContent = 'Upload a photo, complete calibration, and select the component region first.';
       return;
     }
+    // First press traces and shows it; only the second press saves.
+    if (!partConfirm.isTraced()) {
+      await partConfirm.trace({
+        photo: selectedPhoto,
+        calibration,
+        region,
+        setStatus: (text) => { addStatus.textContent = text; },
+      });
+      return;
+    }
     formData.append('photo', selectedPhoto);
     formData.append('p1x', calibration.p1x);
     formData.append('p1y', calibration.p1y);
@@ -149,6 +196,7 @@ submitButton.addEventListener('click', async () => {
     selectedPhoto = null;
     calibration = null;
     region = null;
+    partConfirm.clear();
     document.getElementById('width-input').value = '';
     document.getElementById('height-input').value = '';
     document.getElementById('family-input').value = '';
