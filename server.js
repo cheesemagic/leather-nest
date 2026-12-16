@@ -86,11 +86,19 @@ const MIME_TYPES = {
   '.html': 'text/html',
   '.css': 'text/css',
   '.js': 'text/javascript',
+  // The onnxruntime browser build ships as .mjs. A module script served as
+  // anything but a JavaScript type is refused outright by the browser --
+  // "strict MIME type checking is enforced for module scripts" -- so a
+  // missing entry here is not a slow path, it is a page that does not load.
+  '.mjs': 'text/javascript',
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  // The WebAssembly the tracer runs on. Browsers stream-compile this and
+  // refuse any other content type.
+  '.wasm': 'application/wasm',
 };
 
 // The only directories a browser may read files out of. Everything else under
@@ -527,6 +535,77 @@ function createSkinsRoutes(dataDir) {
 
       const roiFields = ['roiX', 'roiY', 'roiWidth', 'roiHeight'];
       const hasROI = roiFields.every((field) => getField(field));
+
+      // The outline can arrive already traced, from the browser-side tracer
+      // in src/sam-trace.js. Nothing else about a hide is measured on the
+      // client, and that is a real change: until now the shape was always
+      // produced here from the photograph. It is allowed because the thing
+      // that must not be trusted is a *number nobody looked at*, and this one
+      // is the opposite -- the operator confirmed it against the photo before
+      // it was sent. It is still validated here at the boundary like every
+      // other shape entering the system, and the colour is still sampled from
+      // the photograph on this side rather than taken on trust.
+      const suppliedOutline = getField('outlinePolygon');
+      const suppliedOutlinePx = getField('outlinePolygonPx');
+
+      const withOutline = (polygon, colourL, colourA, colourB) => {
+        const outlineError = validatePolygon(polygon);
+        if (outlineError) {
+          fs.unlink(photo.filepath, () => {});
+          sendJSON(res, 422, { error: outlineError });
+          return null;
+        }
+        return { polygon, colourL, colourA, colourB };
+      };
+
+      if (suppliedOutline) {
+        let polygon;
+        let polygonPx;
+        try {
+          polygon = JSON.parse(suppliedOutline);
+          polygonPx = JSON.parse(suppliedOutlinePx || '[]');
+        } catch {
+          fs.unlink(photo.filepath, () => {});
+          sendJSON(res, 400, { error: 'The traced outline was not valid JSON.' });
+          return;
+        }
+        if (!Array.isArray(polygonPx) || polygonPx.length < 3) {
+          fs.unlink(photo.filepath, () => {});
+          sendJSON(res, 400, { error: 'A traced outline needs its photo-pixel points so the colour can be sampled inside it.' });
+          return;
+        }
+
+        // Crop to the outline's own bounding box and mask to the outline
+        // itself, so the colour is the hide's and not the bench's.
+        const xs = polygonPx.map((p) => Number(p.x));
+        const ys = polygonPx.map((p) => Number(p.y));
+        if (![...xs, ...ys].every(Number.isFinite)) {
+          fs.unlink(photo.filepath, () => {});
+          sendJSON(res, 400, { error: 'Every traced outline point needs a numeric x and y.' });
+          return;
+        }
+        const boxX = Math.max(0, Math.floor(Math.min(...xs)));
+        const boxY = Math.max(0, Math.floor(Math.min(...ys)));
+        const boxW = Math.ceil(Math.max(...xs)) - boxX;
+        const boxH = Math.ceil(Math.max(...ys)) - boxY;
+
+        execPython([
+          COLOUR_SAMPLE_SCRIPT, photo.filepath,
+          String(boxX), String(boxY), String(boxW), String(boxH),
+          JSON.stringify(polygonPx),
+        ], (colourErr, colourOut, colourStderr) => {
+          if (colourErr) {
+            fs.unlink(photo.filepath, () => {});
+            sendJSON(res, 422, { error: colourStderr.trim() || 'Colour sampling failed.' });
+            return;
+          }
+          const colour = JSON.parse(colourOut);
+          const checked = withOutline(polygon, colour.l, colour.a, colour.b);
+          if (checked) finishOutlineCapture(checked);
+        });
+        return;
+      }
+
       const args = [
         DIGITIZE_SCRIPT,
         photo.filepath,
@@ -544,14 +623,13 @@ function createSkinsRoutes(dataDir) {
           sendJSON(res, 422, { error: stderr.trim() || 'Digitization failed.' });
           return;
         }
-        const { polygon, colourL, colourA, colourB } = JSON.parse(stdout);
+        const traced = JSON.parse(stdout);
+        const checked = withOutline(traced.polygon, traced.colourL, traced.colourA, traced.colourB);
+        if (!checked) return;
+        finishOutlineCapture(checked);
+      });
 
-        const outlineError = validatePolygon(polygon);
-        if (outlineError) {
-          fs.unlink(photo.filepath, () => {});
-          sendJSON(res, 422, { error: outlineError });
-          return;
-        }
+      function finishOutlineCapture({ polygon, colourL, colourA, colourB }) {
 
         const save = (signature, warning) => {
           const record = store.create({
@@ -618,7 +696,7 @@ function createSkinsRoutes(dataDir) {
           }
           save(JSON.parse(signatureStdout), null);
         });
-      });
+      }
       return;
     }
 

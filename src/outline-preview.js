@@ -140,7 +140,15 @@ export function createOutlineConfirm({
 
   return {
     isTraced: () => traced !== null,
+    /** What was traced, so a caller can send it on if it traced it itself. */
+    result: () => traced,
     clear,
     trace,
+    /**
+     * Show an outline that was produced somewhere else -- the browser-side
+     * tracer in src/sam-trace.js returns the same shape /digitize does, so
+     * the panel does not care which produced it.
+     */
+    show,
   };
 }

@@ -8,6 +8,54 @@ Fuller reasoning for most of these is in `docs/superpowers/specs/`.
 
 ---
 
+## 2026-12-16 — A hide is traced by pointing at it, with SAM, in the browser on the GPU.
+
+The Hides page loads Segment Anything (`Xenova/slimsam-77-uniform`) and traces
+whatever the operator clicks. `scripts/digitize.py` stays as the fallback for
+a browser with no WebGPU or a model that will not load.
+
+**Why:** the thresholding tracer does not work on real photographs. On twelve
+of this project's own it outlined the bench, a tray or a tape measure every
+single time, and passed its own quality check doing it. Giving it the correct
+region did not rescue it — Otsu has no notion of *object*. Full reasoning:
+`docs/superpowers/specs/2026-11-23-sam-browser-segmentation-spike-findings.md`.
+
+**WebGPU with fp32 weights**, measured on an M1 Max 2026-12-16: 1.1 s a click
+against 4.8 s on WebAssembly. The int8 weights are **slower** on the GPU
+(2.4 s) because it must unpack them before doing the fp32 arithmetic it is
+built for; they still load faster, which is a first-visit win only. Do not
+switch to int8 without measuring again.
+
+The photograph is downscaled to 1280px before the model sees it. SAM works at
+about that size internally, so a 24-megapixel phone photograph buys no detail:
+with it, 3.0 s a click; without, 1.1 s.
+
+**Three costs, all deliberate:**
+
+1. `package.json` goes from two runtime packages to three. `AGENTS.md` says no
+   new dependency for what a few lines can do — this is not that. The few
+   lines were tried, measured, and they outline the bench.
+2. `node_modules` is ~480 MB, most of it an `onnxruntime-node` build the
+   browser never touches. It is gitignored, so the repository is unchanged.
+3. **The outline now arrives from the browser**, which nothing else about a
+   hide does. That is the real change. It is allowed because the thing that
+   must not be trusted is a number nobody looked at, and this is the opposite:
+   the operator confirmed it against the photograph before it was sent. It is
+   still validated at the boundary by `validatePolygon` like every other shape
+   entering the system, and the colour is still sampled from the photograph on
+   the server — `colour_sample.py` now masks to the outline rather than
+   averaging its bounding box, because a hide is never rectangular and the
+   corners of its box are nearly all bench. Guarded by
+   `test/supplied-outline.test.js`.
+
+Two things had to be fixed to serve any of this: an import map in
+`hides.html` (the onnxruntime import is by bare name, which a browser cannot
+resolve — without it the whole module graph fails and the page loads blank),
+and `.mjs` and `.wasm` in the server's MIME table (a module script served as
+anything but a JavaScript type is refused outright).
+
+---
+
 ## 2026-11-23 — Photos are read with EXIF orientation applied. `IMREAD_IGNORE_ORIENTATION` is gone.
 
 All four spawned scripts now read through `read_photo()` in

@@ -14,8 +14,11 @@ def fail(message):
 
 
 def main():
-    if len(sys.argv) != 6:
-        fail("Usage: colour_sample.py <image_path> <roi_x> <roi_y> <roi_w> <roi_h>")
+    if len(sys.argv) not in (6, 7):
+        fail(
+            "Usage: colour_sample.py <image_path> <roi_x> <roi_y> <roi_w> <roi_h> "
+            "[<polygon_px_json>]"
+        )
 
     image_path = sys.argv[1]
     try:
@@ -44,7 +47,36 @@ def main():
     # LAB, not RGB: distance in LAB corresponds to what the eye judges as
     # "the same brown", which is the comparison the products spec needs.
     lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB).astype(np.float64)
-    mean_l, mean_a, mean_b = lab.reshape(-1, 3).mean(axis=0)
+
+    # With an outline, sample only what is inside it, the way digitize.py
+    # already does when it traces the shape itself. Averaging the whole
+    # rectangle would mix in however much bench the box happens to contain,
+    # and a hide is never rectangular -- on a ragged crocodile skin the
+    # corners are nearly all bench.
+    if len(sys.argv) == 7:
+        try:
+            polygon = json.loads(sys.argv[6])
+        except json.JSONDecodeError:
+            fail("Outline must be valid JSON.")
+        if not isinstance(polygon, list) or len(polygon) < 3:
+            fail("Outline must be a list of at least three points.")
+        try:
+            pts = np.array(
+                [[int(round(p["x"])) - roi_x, int(round(p["y"])) - roi_y] for p in polygon],
+                dtype=np.int32,
+            )
+        except (TypeError, KeyError, ValueError):
+            fail("Every outline point needs a numeric x and y.")
+
+        mask = np.zeros(lab.shape[:2], dtype=np.uint8)
+        cv2.fillPoly(mask, [pts], 255)
+        if cv2.countNonZero(mask) == 0:
+            fail("The outline does not overlap the selected region.")
+        mean_l, mean_a, mean_b = cv2.mean(
+            cv2.cvtColor(roi, cv2.COLOR_BGR2LAB), mask=mask
+        )[:3]
+    else:
+        mean_l, mean_a, mean_b = lab.reshape(-1, 3).mean(axis=0)
 
     print(json.dumps({
         # OpenCV packs LAB into 0-255; rescale to the conventional ranges

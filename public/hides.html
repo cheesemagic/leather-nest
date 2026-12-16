@@ -141,6 +141,14 @@
             </div>
             <div id="hide-calibration-container"></div>
             <div id="hide-region-container"></div>
+            <!-- Point at the hide and let SAM outline it. The thresholding
+                 tracer stays as the fallback: it is what runs if the model
+                 will not load. -->
+            <div id="hide-point-wrapper" hidden>
+              <label>Click the hide in the photo to trace it</label>
+              <div id="hide-point-container"></div>
+              <p id="hide-point-status" class="text-muted field-hint"></p>
+            </div>
             <div class="field">
               <label class="toggle-row" for="hide-for-matching">
                 <input type="checkbox" id="hide-for-matching" />
@@ -321,6 +329,19 @@
       </div>
     </div>
 
+    <!-- transformers.web.js imports onnxruntime by bare name, which a browser
+         cannot resolve on its own. Without this map the whole module graph
+         fails and the page loads blank -- not a missing file, so serving the
+         files is not enough to prove it works. Must come before any module
+         script. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "onnxruntime-web/webgpu": "/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs",
+          "onnxruntime-common": "/node_modules/onnxruntime-common/dist/esm/index.js"
+        }
+      }
+    </script>
     <script type="module" src="/src/hides-app.js"></script>
   </body>
 </html>

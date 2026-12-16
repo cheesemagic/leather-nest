@@ -99,6 +99,12 @@ test('the pages, their modules and the vendored clipper build still load', async
       // will not serve is a blank dialog with a silent console error, which
       // is exactly how the Find Best Use page shipped broken once already.
       '/src/outline-preview.js',
+      // The browser-side tracer and the two browser builds it imports. A
+      // page importing a module the server will not serve is a blank panel
+      // and a silent console error.
+      '/src/sam-trace.js',
+      '/node_modules/@huggingface/transformers/dist/transformers.web.js',
+      '/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs',
       '/node_modules/clipper-lib/clipper.js',
     ]) {
       const response = await fetch(`${baseUrl}${urlPath}`);

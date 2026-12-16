@@ -1,6 +1,6 @@
 # Test plan
 
-**618 tests across 54 files, all passing, ~28s.** `npm test` — `node --test`,
+**623 tests across 55 files, all passing, ~28s.** `npm test` — `node --test`,
 Node's own runner. No framework, no coverage tool, and no coverage target:
 the aim is that the invariants below hold, not that a percentage goes up.
 
@@ -34,6 +34,8 @@ A unit error is invisible in a passing test and ruins a hide.
 | Concave outlines are *accepted* — concave is normal, not an error | `validate-polygon.test.js` |
 | Photos are read in the frame the browser showed the operator, not raw sensor pixels | `exif-orientation.test.js` — real Orientation=6 fixture |
 | An outline the tracer is unsure of says so, and still returns | `digitize-confidence.test.js` |
+| An outline supplied by the browser is validated like any other shape | `supplied-outline.test.js` |
+| A supplied outline's colour is sampled inside it, not across its box | `supplied-outline.test.js` |
 | The preview and the save agree about the region | `digitize-route.test.js` |
 | The preview gets the outline in whole-photo pixels, crop offset included | `digitize-route.test.js` |
 | **Whether the outline is around the right object** | **NOT COVERED — see below** |
