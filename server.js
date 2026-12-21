@@ -214,6 +214,33 @@ function numberOrNull(raw) {
   return Number.isFinite(value) ? value : null;
 }
 
+// Millimetres for an outline traced in the browser, worked out here from its
+// photo-pixel points and the operator's two-point calibration -- the same
+// arithmetic scripts/digitize.py does, and normalized to the outline's own
+// bounding box the same way. The browser computes this too, to show the size
+// on the confirm panel, but its answer is never stored: a scale is resolved
+// once, on this side, from the inputs, so a client that got it wrong (or a
+// form someone edited) cannot set a hide's size. Returns { polygon } or
+// { error }.
+function outlineMmFromPx(polygonPx, { p1x, p1y, p2x, p2y, realDistanceMm }) {
+  // numberOrNull, not Number: Number('') is 0, which would read a missing
+  // field as a real coordinate.
+  const calibration = [p1x, p1y, p2x, p2y, realDistanceMm].map(numberOrNull);
+  if (calibration.some((v) => v === null) || calibration[4] <= 0) {
+    return { error: 'Calibration points and distance must be finite numbers, and the distance must be positive.' };
+  }
+  const [x1, y1, x2, y2, distanceMm] = calibration;
+  const pixelDistance = Math.hypot(x2 - x1, y2 - y1);
+  if (pixelDistance < 1e-6) {
+    return { error: 'Calibration points must be distinct.' };
+  }
+  const mmPerPx = distanceMm / pixelDistance;
+  const mm = polygonPx.map((p) => ({ x: Number(p.x) * mmPerPx, y: Number(p.y) * mmPerPx }));
+  const minX = Math.min(...mm.map((p) => p.x));
+  const minY = Math.min(...mm.map((p) => p.y));
+  return { polygon: mm.map((p) => ({ x: p.x - minX, y: p.y - minY })) };
+}
+
 // Comma-separated is friendlier to type than JSON in a multipart form.
 // An empty value means "any species", stored as null rather than [] so
 // "unconstrained" stays distinguishable from "constrained to nothing".
@@ -537,16 +564,17 @@ function createSkinsRoutes(dataDir) {
       const hasROI = roiFields.every((field) => getField(field));
 
       // The outline can arrive already traced, from the browser-side tracer
-      // in src/sam-trace.js. Nothing else about a hide is measured on the
-      // client, and that is a real change: until now the shape was always
-      // produced here from the photograph. It is allowed because the thing
-      // that must not be trusted is a *number nobody looked at*, and this one
-      // is the opposite -- the operator confirmed it against the photo before
-      // it was sent. It is still validated here at the boundary like every
-      // other shape entering the system, and the colour is still sampled from
-      // the photograph on this side rather than taken on trust.
-      const suppliedOutline = getField('outlinePolygon');
+      // in src/sam-trace.js -- as photo-pixel points, which the operator
+      // confirmed against the photograph. That is the one thing about a hide
+      // the client decides, and it decides only *which pixels*: the
+      // millimetres are worked out here from those points and the
+      // calibration (outlineMmFromPx), the shape is validated like every
+      // other one entering the system, and the colour is sampled from the
+      // photograph on this side. An `outlinePolygon` in millimetres from the
+      // client is ignored if sent; older pages sent one, and storing it would
+      // let the browser set the hide's size.
       const suppliedOutlinePx = getField('outlinePolygonPx');
+      const suppliedOutlineMmOnly = !suppliedOutlinePx && getField('outlinePolygon');
 
       const withOutline = (polygon, colourL, colourA, colourB) => {
         const outlineError = validatePolygon(polygon);
@@ -558,12 +586,16 @@ function createSkinsRoutes(dataDir) {
         return { polygon, colourL, colourA, colourB };
       };
 
-      if (suppliedOutline) {
-        let polygon;
+      if (suppliedOutlineMmOnly) {
+        fs.unlink(photo.filepath, () => {});
+        sendJSON(res, 400, { error: 'A traced outline needs its photo-pixel points so its size and colour can be measured from the photo.' });
+        return;
+      }
+
+      if (suppliedOutlinePx) {
         let polygonPx;
         try {
-          polygon = JSON.parse(suppliedOutline);
-          polygonPx = JSON.parse(suppliedOutlinePx || '[]');
+          polygonPx = JSON.parse(suppliedOutlinePx);
         } catch {
           fs.unlink(photo.filepath, () => {});
           sendJSON(res, 400, { error: 'The traced outline was not valid JSON.' });
@@ -571,19 +603,30 @@ function createSkinsRoutes(dataDir) {
         }
         if (!Array.isArray(polygonPx) || polygonPx.length < 3) {
           fs.unlink(photo.filepath, () => {});
-          sendJSON(res, 400, { error: 'A traced outline needs its photo-pixel points so the colour can be sampled inside it.' });
+          sendJSON(res, 400, { error: 'A traced outline needs its photo-pixel points so its size and colour can be measured from the photo.' });
           return;
         }
 
         // Crop to the outline's own bounding box and mask to the outline
         // itself, so the colour is the hide's and not the bench's.
-        const xs = polygonPx.map((p) => Number(p.x));
-        const ys = polygonPx.map((p) => Number(p.y));
+        const xs = polygonPx.map((p) => Number(p?.x));
+        const ys = polygonPx.map((p) => Number(p?.y));
         if (![...xs, ...ys].every(Number.isFinite)) {
           fs.unlink(photo.filepath, () => {});
           sendJSON(res, 400, { error: 'Every traced outline point needs a numeric x and y.' });
           return;
         }
+        const scaled = outlineMmFromPx(polygonPx, {
+          p1x: getField('p1x'), p1y: getField('p1y'),
+          p2x: getField('p2x'), p2y: getField('p2y'),
+          realDistanceMm: getField('realDistanceMm'),
+        });
+        if (scaled.error) {
+          fs.unlink(photo.filepath, () => {});
+          sendJSON(res, 400, { error: scaled.error });
+          return;
+        }
+        const { polygon } = scaled;
         const boxX = Math.max(0, Math.floor(Math.min(...xs)));
         const boxY = Math.max(0, Math.floor(Math.min(...ys)));
         const boxW = Math.ceil(Math.max(...xs)) - boxX;

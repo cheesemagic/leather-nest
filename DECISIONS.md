@@ -48,6 +48,14 @@ with it, 3.0 s a click; without, 1.1 s.
    corners of its box are nearly all bench. Guarded by
    `test/supplied-outline.test.js`.
 
+   **Amended 2026-12-21:** what arrives from the browser is the outline's
+   photo *pixels* only. The first version also accepted the browser's
+   millimetre outline and stored it as given, without checking it against
+   the pixels, so the browser set the hide's size. The server now converts
+   the pixels with the calibration itself and ignores any millimetre outline
+   sent. The operator decides which pixels are the hide; the scale is still
+   resolved in one place, on the server.
+
 Two things had to be fixed to serve any of this: an import map in
 `hides.html` (the onnxruntime import is by bare name, which a browser cannot
 resolve — without it the whole module graph fails and the page loads blank),
