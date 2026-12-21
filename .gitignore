@@ -31,3 +31,7 @@ docs/architecture.html
 
 # Archify visual-check evidence (regenerable, ~700KB of PNGs)
 docs/*.visual-check.*
+
+# Prismor's local agent config and memory-trust state. Machine setup, like
+# .claude/* above -- it describes this install, not this project.
+.prismor/
