@@ -147,6 +147,12 @@ deferred until exotics are actually being cut.
 - Prismor is meant to run observe-only and local. Its hooks live on the
   machine, not in the repo, so check `prismor status` rather than assuming.
   Details are in `CLAUDE.md`.
+- **Prismor's secret cloaking is not installed.** `prismor status` reported
+  `Cloaking: not installed` on 21 December 2026, so nothing is masking secrets
+  in agent I/O. The note this came from blamed a missing `jq`, but `jq` ships
+  at `/usr/bin/jq` here, so that is not the cause and the real one is still
+  unknown. There are no secrets in this repo (`SECURITY.md`), which is why
+  this has stayed open rather than become urgent.
 
 ---
 
