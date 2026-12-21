@@ -9,13 +9,12 @@ does not: the state of play and what is open.
 ---
 
 Picking up leather-nest (`~/leather-nest`) where the last session left off.
-623 tests passing (`npm test`, 2026-12-21). Don't redo any of the below.
+625 tests passing (`npm test`, 2026-12-21). Don't redo any of the below.
 
 The durable project knowledge lives in `AGENTS.md` (rules), `ARCHITECTURE.md`
 (what is actually built), `DECISIONS.md` (why), `TEST_PLAN.md` (invariants and
 known gaps) and `SECURITY.md` (audit and the production gate). Read those
-before this file. **`ARCHITECTURE.md` does not mention the SAM tracer yet**;
-`DECISIONS.md` (2026-12-16) is the authority on it until that is fixed.
+before this file.
 
 ## What changed since the last handoff (late September)
 
@@ -34,6 +33,10 @@ before this file. **`ARCHITECTURE.md` does not mention the SAM tracer yet**;
   arrives *from* the browser. Why that is allowed, and the three costs (a
   third runtime package, ~480 MB `node_modules`, the trust change), are in
   `DECISIONS.md`.
+- **The browser says which pixels are the hide; the server works out the
+  size.** The first version stored the browser's millimetres as given. Since
+  2026-12-21 the server converts the pixels with the calibration itself and
+  ignores any millimetres sent (`DECISIONS.md`, amendment to 2026-12-16).
 - **Every path that saves a traced outline now makes the operator confirm
   it.** That covers adding a hide, re-photographing one, and Parts in photo
   mode. The first press draws the outline on the photo with its size and any
@@ -46,7 +49,8 @@ before this file. **`ARCHITECTURE.md` does not mention the SAM tracer yet**;
   sensor pixels while the browser sent coordinates in the upright frame. This
   put outlines in the wrong place and turned them a quarter turn, but never
   changed their size. All scripts now use `read_photo()` in
-  `scripts/_image.py`.
+  `scripts/_image.py`. **A hide digitized before 2026-11-23 may still hold a
+  rotated outline.** Nothing migrates them; re-digitize one that looks wrong.
 - Colour is sampled from inside the outline, not from its bounding box (whose
   corners are mostly bench).
 
@@ -113,15 +117,15 @@ deferred until exotics are actually being cut.
    questions and empty *Answer:* slots, and `docs/magna-visit-brief.pdf` was
    added 2026-11-10. Whether the visit happened is unknown to the repo. If it
    did, the answers and photos need writing down.
-7. **The taxonomy is only half modelled.** `cut` and `finish` have landed.
-   Still missing: treatment (suede / hand-painted / nappa), grade, origin and
-   grain. (`semi-gloss` is gone: finishes now come from
-   `src/skins/finishes.js`.)
+7. **The taxonomy is mostly modelled.** `cut` and `finish` have landed, and
+   `finish` is one field that already covers gloss, treatment and grain
+   (matte / glossy / suede / hand-painted / pebble grain / hand-painted
+   two-tone / nappa — `src/skins/finishes.js`; `semi-gloss` is gone). Still
+   missing: grade and origin. There is also no defect-zone concept anywhere:
+   nesting sees an outline and nothing inside it.
 8. **Swatch images are not on disk.** `docs/reference/swatches/` is empty
    apart from its README. With the photos there, the 413 colour names become
    measured colour standards.
-9. **`ARCHITECTURE.md` is behind**: it has no SAM tracer, no outline-confirm
-   step and no supplied-outline path. This is a documentation fix.
 
 ## Smaller open items
 
@@ -138,6 +142,8 @@ deferred until exotics are actually being cut.
 
 - Setup is `npm install` plus a Python venv from `requirements.txt` (see
   `README.md`). `node_modules` is ~480 MB because of the SAM dependency.
+- **Without `./venv`, about 94 tests fail with `ENOENT`.** The photo scripts
+  are spawned as `venv/bin/python3`. It looks like breakage and is not.
 - Prismor is meant to run observe-only and local. Its hooks live on the
   machine, not in the repo, so check `prismor status` rather than assuming.
   Details are in `CLAUDE.md`.
