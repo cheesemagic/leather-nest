@@ -35,6 +35,7 @@ A unit error is invisible in a passing test and ruins a hide.
 | Photos are read in the frame the browser showed the operator, not raw sensor pixels | `exif-orientation.test.js` — real Orientation=6 fixture |
 | An outline the tracer is unsure of says so, and still returns | `digitize-confidence.test.js` |
 | An outline supplied by the browser is validated like any other shape | `supplied-outline.test.js` |
+| A supplied outline's millimetres come from its pixels and the calibration, never from the client | `supplied-outline.test.js` |
 | A supplied outline's colour is sampled inside it, not across its box | `supplied-outline.test.js` |
 | The preview and the save agree about the region | `digitize-route.test.js` |
 | The preview gets the outline in whole-photo pixels, crop offset included | `digitize-route.test.js` |

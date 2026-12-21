@@ -158,13 +158,16 @@ There are two tracers, and which one runs depends on the flow and the browser.
   is off the picture.
 - **Where the outline is computed differs by tracer.** With `digitize.py`, the
   server traces again from the photo when saving, and nothing the browser
-  measured is stored. With SAM, the browser sends the outline (`outlinePolygon`
-  in mm, `outlinePolygonPx` in photo pixels) to `POST /skins`. The server runs
-  it through `validatePolygon`, then samples colour in `colour_sample.py`,
-  masked to `outlinePolygonPx`. The millimetre polygon is converted in the
-  browser (`px × mmPerPx` from the calibration) and the server does not
-  re-derive it from the pixel points, so the two are not cross-checked.
-  Guarded by `test/supplied-outline.test.js`.
+  measured is stored. With SAM, the browser sends only the outline's photo
+  pixels (`outlinePolygonPx`) to `POST /skins`, with the calibration as
+  usual. The server converts them to millimetres itself (`outlineMmFromPx`
+  in `server.js`, the same arithmetic as `digitize.py`), runs the result
+  through `validatePolygon`, then samples colour in `colour_sample.py`
+  masked to the pixels. So the browser chooses *which pixels* and nothing
+  else; the scale is resolved on the server. A millimetre `outlinePolygon`
+  from the client is ignored. The browser still computes millimetres, but
+  only to show a size on the confirm panel. Guarded by
+  `test/supplied-outline.test.js`.
 - **Photos are read upright.** All scripts go through `read_photo()` in
   `scripts/_image.py`, which applies the EXIF orientation, because every
   coordinate the browser sends is in the upright frame. See DECISIONS.md
