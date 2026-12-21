@@ -1,6 +1,6 @@
 # Architecture
 
-What is actually here, as of 2026-09-27. Intended boundaries are marked as
+What is actually here, as of 2026-12-21. Intended boundaries are marked as
 such; everything else describes code you can go and read.
 
 ## Shape of the thing
@@ -13,6 +13,7 @@ browser                     node                        python
 public/*.html    ──┐
 src/*-app.js       ├──HTTP──> server.js ──execFile──> scripts/*.py  (OpenCV)
 src/nesting/*    ──┘           │
+src/sam-trace.js               │
 (same modules, no bundler)     └──> data/{skins,parts,products,sessions,calibrations}/*.json
 ```
 
@@ -30,9 +31,12 @@ src/nesting/*    ──┘           │
   ```bash
   grep -rln "from 'node:" src/ | grep -v '/store.js$'   # must print nothing
   ```
-- **One Python escape hatch.** Photo work — tracing an outline, measuring scale,
-  sampling colour, matching texture — shells out to `scripts/*.py` via
-  `execPython` in `server.js`. Nothing else does.
+- **One Python escape hatch, with one exception.** Photo work — tracing an
+  outline, measuring scale, sampling colour, matching texture — shells out to
+  `scripts/*.py` via `execPython` in `server.js`. The exception is tracing a
+  hide's outline when it is first added: that runs in the browser, on the GPU,
+  in `src/sam-trace.js` (see **Tracing an outline** below). Colour is still
+  sampled in Python even then.
 - **Flat-file storage.** One JSON file per record, `crypto.randomUUID()` for
   ids, a photo alongside the record where relevant. No database, no migrations.
   Records are not versioned, so **a field added later is simply absent from
@@ -50,7 +54,7 @@ not exist yet, that is stated rather than implied.
 | **Defect zones** | — | **Does not exist.** No defect, grade or zone concept anywhere. Nesting sees an outline and a remaining-area percentage |
 | **Die library** | `src/parts/` | Real, but called **components/parts**. See DECISIONS.md — a laser job involves no die |
 | **Nesting** | `src/nesting/`, `src/bestuse/` | Real. Two distinct things; see below |
-| **Pattern digitizing** | `scripts/digitize.py`, `src/calibration-ui.js`, `src/region-select-ui.js` | Real for single pieces from a photo |
+| **Pattern digitizing** | `src/sam-trace.js`, `scripts/digitize.py`, `src/outline-preview.js`, `src/calibration-ui.js`, `src/region-select-ui.js` | Real for single pieces from a photo. Two tracers; see **Tracing an outline** |
 | **Export** | `src/svg/export.js`, `src/cut-order.js` | Real, **SVG only. There is no DXF support** — not read, not written |
 | **Matching** | `src/skins/similarity.js`, `ciede2000.js`, `colour-order.js`, `scripts/blotch_match.py` | Real, and not in the module list above because it was not anticipated. It is half the product |
 
@@ -120,6 +124,52 @@ are reused as-is by the parts flow, the hides flow, and the standalone
 reimplementing the chain per feature** — `src/parts-app.js` and
 `src/hides-app.js` show how.
 
+### Tracing an outline
+
+There are two tracers, and which one runs depends on the flow and the browser.
+
+| Flow | Tracer |
+|---|---|
+| Adding a hide, browser has WebGPU and the model loads | **SAM** (`src/sam-trace.js`): the operator clicks the hide |
+| Adding a hide, otherwise | `scripts/digitize.py`, with a dragged region |
+| Re-photographing a hide (`/skins/:id/redigitize`) | `scripts/digitize.py` |
+| Parts, photo mode | `scripts/digitize.py` |
+
+- **`scripts/digitize.py` does not work on real photos.** It thresholds the
+  image (Otsu) and keeps the largest blob. On twelve of the project's own
+  photos it outlined the bench, a tray or a tape measure every time, and
+  passed its roughness check doing it. It returns a `confidence` report
+  (verdict, reasons, evidence) that is shown and never gates: no measured
+  signal separated good outlines from bad cleanly enough to set a limit. See
+  `docs/superpowers/specs/2026-11-23-sam-browser-segmentation-spike-findings.md`.
+- **SAM** is `Xenova/slimsam-77-uniform` via `@huggingface/transformers`,
+  loaded in the page with fp32 weights on WebGPU. The photo is downscaled to
+  1280px first. The measured numbers behind both choices are in the module
+  and in DECISIONS.md (2026-12-16); do not switch to int8 or a larger input
+  without measuring again. It is browser-only and imports from
+  `/node_modules/`, so it sits outside the Node-and-browser core above.
+  `hides.html` needs an import map for it, and `server.js` serves `.mjs` and
+  `.wasm` for it. Without either, the page loads blank.
+- **Every tracer's answer is confirmed by the operator before it is saved.**
+  `src/outline-preview.js` draws the outline on the photograph with its size
+  and any doubts. The first press traces; the second saves; changing the
+  photo, calibration or region throws the trace away. Drawing it *on the
+  photo* is the point: a strip of bench looks like a plausible piece once it
+  is off the picture.
+- **Where the outline is computed differs by tracer.** With `digitize.py`, the
+  server traces again from the photo when saving, and nothing the browser
+  measured is stored. With SAM, the browser sends the outline (`outlinePolygon`
+  in mm, `outlinePolygonPx` in photo pixels) to `POST /skins`. The server runs
+  it through `validatePolygon`, then samples colour in `colour_sample.py`,
+  masked to `outlinePolygonPx`. The millimetre polygon is converted in the
+  browser (`px × mmPerPx` from the calibration) and the server does not
+  re-derive it from the pixel points, so the two are not cross-checked.
+  Guarded by `test/supplied-outline.test.js`.
+- **Photos are read upright.** All scripts go through `read_photo()` in
+  `scripts/_image.py`, which applies the EXIF orientation, because every
+  coordinate the browser sends is in the upright frame. See DECISIONS.md
+  (2026-11-23).
+
 ### Routes
 
 `server.js` is a single flat `http.createServer` callback matching on method +
@@ -187,3 +237,10 @@ rather than CRUD, because each one has a rule attached:
 Hardware and robotics. Autonomous machine control. Multi-tenancy and accounts
 (see DECISIONS.md, 2026-09-27). Any AI component deciding whether a shape fits,
 what something measures, or what is in inventory.
+
+The SAM tracer is the closest thing to an exception, and it is worth being
+exact about why it is allowed. SAM proposes *which pixels are the hide*. It
+does not set the scale: millimetres come from the operator's two-point
+calibration. It does not decide whether anything fits: nesting does. Its
+answer is not accepted on its own: the operator confirms it against the
+photograph, and the server validates the shape before storing it.
