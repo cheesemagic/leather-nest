@@ -93,6 +93,8 @@ test('a traced outline with no usable calibration is refused', async () => {
       ['a negative real distance', { realDistanceMm: -100 }],
       ['the same point twice', { p2x: 0 }],
       ['an empty coordinate', { p1x: '' }],
+      ['a blank coordinate', { p1x: ' ' }],
+      ['a hexadecimal coordinate', { p2x: '0x64' }],
       ['a coordinate that is not a number', { p2y: 'top' }],
     ]) {
       const response = await postSuppliedOutline(baseUrl, overrides);
@@ -139,13 +141,21 @@ test('a supplied outline is validated like any other shape entering the system',
       ['fewer than three points', [{ x: 100, y: 100 }, { x: 110, y: 100 }]],
       ['a point that is not a number', [{ x: 100, y: 100 }, { x: 299, y: 100 }, { x: 299, y: 'low' }]],
       ['zero area', [{ x: 100, y: 100 }, { x: 150, y: 100 }, { x: 200, y: 100 }]],
-      ['a self-crossing outline', [{ x: 100, y: 100 }, { x: 299, y: 199 }, { x: 299, y: 100 }, { x: 100, y: 199 }]],
+      // Lopsided on purpose: a symmetric bowtie has zero signed area and is
+      // refused as that instead, never reaching the crossing check.
+      ['a self-crossing outline', [{ x: 100, y: 100 }, { x: 299, y: 199 }, { x: 299, y: 100 }, { x: 100, y: 150 }]],
+      ['a point that is null', [{ x: 100, y: 100 }, { x: 299, y: 100 }, { x: null, y: 199 }]],
+      ['a point that is a boolean', [{ x: 100, y: 100 }, { x: 299, y: 100 }, { x: true, y: 199 }]],
     ]) {
       const response = await postSuppliedOutline(baseUrl, {
         outlinePolygonPx: JSON.stringify(polygonPx),
       });
       assert.ok(response.status >= 400,
         `${name} must be refused, got ${response.status}`);
+      if (name === 'a self-crossing outline') {
+        assert.match((await response.json()).error, /crosses itself/,
+          'refused by the crossing check itself, not by some earlier one');
+      }
     }
     const list = await (await fetch(`${baseUrl}/skins`)).json();
     assert.equal(list.length, 0, 'no refused capture may leave a record behind');

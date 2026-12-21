@@ -53,8 +53,8 @@ with it, 3.0 s a click; without, 1.1 s.
    millimetre outline and stored it as given, without checking it against
    the pixels, so the browser set the hide's size. The server now converts
    the pixels with the calibration itself and ignores any millimetre outline
-   sent. The operator decides which pixels are the hide; the scale is still
-   resolved in one place, on the server.
+   sent. The operator decides which pixels are the hide; the scale is
+   now resolved in one place, on the server.
 
 Two things had to be fixed to serve any of this: an import map in
 `hides.html` (the onnxruntime import is by bare name, which a browser cannot

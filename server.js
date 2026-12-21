@@ -223,9 +223,13 @@ function numberOrNull(raw) {
 // form someone edited) cannot set a hide's size. Returns { polygon } or
 // { error }.
 function outlineMmFromPx(polygonPx, { p1x, p1y, p2x, p2y, realDistanceMm }) {
-  // numberOrNull, not Number: Number('') is 0, which would read a missing
-  // field as a real coordinate.
-  const calibration = [p1x, p1y, p2x, p2y, realDistanceMm].map(numberOrNull);
+  // A plain decimal or nothing, as digitize.py's float() would take it.
+  // Number() alone is too forgiving here: it reads '' and ' ' as 0 and
+  // '0x64' as 100, so a missing field would become a real coordinate.
+  const calibration = [p1x, p1y, p2x, p2y, realDistanceMm].map((raw) => {
+    const text = String(raw ?? '').trim();
+    return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : null;
+  });
   if (calibration.some((v) => v === null) || calibration[4] <= 0) {
     return { error: 'Calibration points and distance must be finite numbers, and the distance must be positive.' };
   }
@@ -609,9 +613,12 @@ function createSkinsRoutes(dataDir) {
 
         // Crop to the outline's own bounding box and mask to the outline
         // itself, so the colour is the hide's and not the bench's.
-        const xs = polygonPx.map((p) => Number(p?.x));
-        const ys = polygonPx.map((p) => Number(p?.y));
-        if (![...xs, ...ys].every(Number.isFinite)) {
+        // Real JSON numbers only. These points now set the stored shape, so
+        // Number()'s coercions (null and '' to 0, true to 1, [5] to 5) would
+        // turn a malformed point into geometry.
+        const xs = polygonPx.map((p) => p?.x);
+        const ys = polygonPx.map((p) => p?.y);
+        if (![...xs, ...ys].every((v) => typeof v === 'number' && Number.isFinite(v))) {
           fs.unlink(photo.filepath, () => {});
           sendJSON(res, 400, { error: 'Every traced outline point needs a numeric x and y.' });
           return;
