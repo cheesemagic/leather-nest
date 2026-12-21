@@ -450,13 +450,13 @@ submitButton.addEventListener('click', async () => {
   formData.append('p2y', calibration.p2y);
   formData.append('realDistanceMm', calibration.realDistanceMm);
 
-  // An outline traced in the browser travels with the request; one traced by
-  // the server does not, because the server re-traces from the photograph.
-  // Both are validated on arrival, and the colour is sampled from the
-  // photograph either way.
+  // An outline traced in the browser travels with the request as photo-pixel
+  // points only; one traced by the server does not, because the server
+  // re-traces from the photograph. Either way the server works out the
+  // millimetres from the calibration above and samples the colour itself --
+  // the millimetre outline computed here is for the confirm panel only.
   const confirmed = addConfirm.result();
   if (confirmed && confirmed.source === 'sam') {
-    formData.append('outlinePolygon', JSON.stringify(confirmed.polygon));
     formData.append('outlinePolygonPx', JSON.stringify(confirmed.polygonPx));
   }
 
